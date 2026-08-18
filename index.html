@@ -69,6 +69,24 @@ dialog::backdrop{background:#000a;}
 .dlgf{padding:12px 16px;display:flex;gap:8px;border-top:1px solid var(--line);}
 .dlgf .act{flex:1;padding:13px 8px;font-size:14px;}
 .x{background:none;border:none;color:var(--muted);font-size:22px;cursor:pointer;}
+.staffrow{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:10px 12px;margin-bottom:8px;}
+.staffrow.on{border-color:var(--accent);background:var(--card2);}
+.stafftop{display:flex;align-items:center;gap:8px;}
+.staffname{flex:1;min-width:0;background:var(--bg);border:1px solid var(--line);color:var(--text);padding:10px 12px;border-radius:10px;font-size:15px;font-weight:600;font-family:inherit;}
+.staffhrs{flex:0 0 auto;font-size:13px;color:var(--accent2);font-weight:700;min-width:56px;text-align:right;}
+.delstaff{flex:0 0 auto;width:34px;height:34px;border-radius:9px;border:1px solid var(--line);background:var(--bg);color:var(--muted);font-size:18px;cursor:pointer;padding:0;line-height:1;}
+.delstaff:active{background:var(--accent-soft);color:#fff;}
+.staffmode{display:flex;gap:6px;margin-top:8px;}
+.modebtn{flex:1;background:var(--bg);border:1px solid var(--line);color:var(--muted);padding:7px;border-radius:9px;font-size:12px;font-weight:600;cursor:pointer;font-family:inherit;text-transform:uppercase;letter-spacing:.5px;}
+.modebtn.sel{background:var(--accent-soft);border-color:var(--accent);color:#fff;}
+.staffentry{margin-top:8px;}
+.staffentry input.f{margin:0;}
+.timegrid{display:grid;grid-template-columns:1fr 1fr;gap:8px;}
+.addstaff{width:100%;background:var(--bg);border:1px dashed var(--accent);color:var(--accent2);padding:12px;border-radius:10px;font-size:14px;font-weight:600;cursor:pointer;font-family:inherit;margin-top:2px;}
+.addstaff:active{background:var(--accent-soft);color:#fff;}
+.staffsub{display:flex;justify-content:space-between;font-size:13px;color:var(--muted);padding:8px 6px 0;font-weight:600;}
+.staffsub b{color:var(--text);}
+input.f[type=time]{color-scheme:dark;}
 </style>
 </head>
 <body>
@@ -95,6 +113,12 @@ dialog::backdrop{background:#000a;}
     </div>
   </div>
   <div id="list"></div>
+  <div class="panel">
+    <h3>Event Staff</h3>
+    <div id="staffList"></div>
+    <button class="addstaff" id="addStaffBtn">+ Add Staff Member</button>
+    <div class="staffsub"><span>Total Staff Hours</span><b id="staffTotal">0 hrs</b></div>
+  </div>
 </main>
 <div class="totals"><div class="inner">
   <div class="totalbar"><span>Total Consumed</span><span class="amt" id="tAmt">0</span></div>
@@ -181,6 +205,93 @@ const coffeeRow=$("coffeeRow");
 let coffee=false;
 coffeeRow.addEventListener("click",()=>{coffee=!coffee;coffeeRow.classList.toggle("on",coffee);save();});
 
+/* ---------- Event Staff ---------- */
+let staff=[]; // {id,name,mode:'hours'|'time',hours,start,end}
+let staffSeq=1;
+const staffListEl=$("staffList");
+
+function hoursFromTime(start,end){
+  if(!start||!end)return 0;
+  const[sh,sm]=start.split(":").map(Number);
+  const[eh,em]=end.split(":").map(Number);
+  let mins=(eh*60+em)-(sh*60+sm);
+  if(mins<0)mins+=1440;
+  return Math.round((mins/60)*100)/100;
+}
+function staffHours(s){
+  return s.mode==="time"?hoursFromTime(s.start,s.end):(parseFloat(s.hours)||0);
+}
+const fmtHrs=h=>(Math.round(h*100)/100).toString().replace(/\.00$/,"")+" hrs";
+
+function renderStaff(){
+  staffListEl.innerHTML="";
+  staff.forEach(s=>{
+    const h=staffHours(s);
+    const row=document.createElement("div");
+    row.className="staffrow"+(s.name.trim()||h>0?" on":"");
+    let entry;
+    if(s.mode==="time"){
+      entry='<div class="staffentry timegrid">'+
+        '<div><label class="fl">In</label><input class="f" type="time" data-k="start" value="'+(s.start||"")+'"></div>'+
+        '<div><label class="fl">Out</label><input class="f" type="time" data-k="end" value="'+(s.end||"")+'"></div></div>';
+    }else{
+      entry='<div class="staffentry"><label class="fl">Hours Worked</label>'+
+        '<input class="f" type="number" min="0" step="0.25" inputmode="decimal" data-k="hours" value="'+(s.hours||"")+'" placeholder="0"></div>';
+    }
+    row.innerHTML=
+      '<div class="stafftop">'+
+        '<input class="staffname" data-k="name" placeholder="Employee name" value="'+esc(s.name||"")+'">'+
+        '<span class="staffhrs">'+(h>0?fmtHrs(h):"—")+'</span>'+
+        '<button class="delstaff" title="Remove">&times;</button>'+
+      '</div>'+
+      '<div class="staffmode">'+
+        '<button class="modebtn'+(s.mode==="hours"?" sel":"")+'" data-mode="hours">Hours</button>'+
+        '<button class="modebtn'+(s.mode==="time"?" sel":"")+'" data-mode="time">In / Out</button>'+
+      '</div>'+entry;
+    row.querySelectorAll("[data-k]").forEach(inp=>{
+      inp.addEventListener("input",()=>{s[inp.dataset.k]=inp.value;refreshStaff();save();});
+    });
+    row.querySelectorAll("[data-mode]").forEach(b=>{
+      b.addEventListener("click",()=>{if(s.mode!==b.dataset.mode){s.mode=b.dataset.mode;renderStaff();save();}});
+    });
+    row.querySelector(".delstaff").addEventListener("click",()=>{
+      staff=staff.filter(x=>x.id!==s.id);renderStaff();save();
+    });
+    staffListEl.appendChild(row);
+  });
+  updateStaffTotal();
+}
+function refreshStaff(){
+  const rows=[...staffListEl.children];
+  staff.forEach((s,idx)=>{
+    if(rows[idx]){
+      const h=staffHours(s);
+      rows[idx].querySelector(".staffhrs").textContent=h>0?fmtHrs(h):"—";
+      rows[idx].classList.toggle("on",!!(s.name.trim()||h>0));
+    }
+  });
+  updateStaffTotal();
+}
+function updateStaffTotal(){
+  const t=staff.reduce((a,s)=>a+staffHours(s),0);
+  $("staffTotal").textContent=fmtHrs(t);
+}
+function addStaff(data){
+  staff.push(Object.assign({id:staffSeq++,name:"",mode:"hours",hours:"",start:"",end:""},data||{}));
+  renderStaff();
+}
+function collectStaff(){
+  const rows=[];let total=0;
+  staff.forEach(s=>{
+    const h=staffHours(s);const nm=s.name.trim();
+    if(!nm&&h<=0)return;
+    const detail=s.mode==="time"&&s.start&&s.end?(s.start+"–"+s.end):"";
+    rows.push({name:nm||"(unnamed)",hours:h,detail});total+=h;
+  });
+  return{rows,total};
+}
+$("addStaffBtn").addEventListener("click",()=>{addStaff();save();});
+
 const FIELDS=["fEvent","fDate","fBeo","fServer","fNotes"];
 function save(){
   const data={fields:{},cells:{},coffee};
@@ -190,6 +301,7 @@ function save(){
     const v=[val(r.inputs.start),val(r.inputs.added),val(r.inputs.left)];
     if(v.some(x=>x>0))data.cells[k]=v;
   });
+  data.staff=staff.map(s=>({name:s.name,mode:s.mode,hours:s.hours,start:s.start,end:s.end}));
   try{localStorage.setItem(KEY,JSON.stringify(data));}catch(e){}
 }
 function load(){
@@ -205,7 +317,9 @@ function load(){
       }
     });
     coffee=!!d.coffee;coffeeRow.classList.toggle("on",coffee);
+    if(Array.isArray(d.staff))d.staff.forEach(s=>addStaff(s));
   }
+  renderStaff();
   if(!$("fDate").value){$("fDate").value=new Date().toISOString().slice(0,10);}
   refresh();
 }
@@ -254,6 +368,13 @@ function buildPlain(c){
   });
   if(coffee)L.push("EXTRA COFFEE SERVICE: YES");
   L.push("GRAND TOTAL CONSUMED: "+c.grand);
+  const st=collectStaff();
+  if(st.rows.length){
+    L.push("");
+    L.push("— EVENT STAFF —");
+    st.rows.forEach(r=>L.push(r.name+" — "+fmtHrs(r.hours)+(r.detail?" ("+r.detail+")":"")));
+    L.push("Total Staff Hours: "+fmtHrs(st.total));
+  }
   const notes=$("fNotes").value.trim();
   if(notes){L.push("");L.push("Notes: "+notes);}
   return L.join("\n");
@@ -275,6 +396,18 @@ function buildHTML(c){
   if(coffee)h+='<tr><td colspan="5" style="border:1px solid #999;font-weight:bold;background:#e2f2ef;">EXTRA COFFEE SERVICE: YES</td></tr>';
   h+='<tr><td colspan="4" style="border:1px solid #999;font-weight:bold;background:#e2f2ef;">GRAND TOTAL CONSUMED</td><td style="border:1px solid #999;text-align:center;font-weight:bold;background:#e2f2ef;">'+c.grand+'</td></tr>';
   h+='</table>';
+  const st=collectStaff();
+  if(st.rows.length){
+    h+='<table cellspacing="0" cellpadding="6" style="border-collapse:collapse;font-size:13px;margin-top:12px;">';
+    h+='<tr><td colspan="2" style="background:#1fa08e;color:#fff;font-weight:bold;padding:6px 8px;border:1px solid #17796c;">Event Staff</td></tr>';
+    h+='<tr style="background:#f0f0f0;"><td style="border:1px solid #ccc;font-weight:bold;">Employee</td><td style="border:1px solid #ccc;font-weight:bold;">Hours</td></tr>';
+    st.rows.forEach(r=>{
+      const lbl=r.detail?esc(r.name)+' <span style="color:#888;">('+esc(r.detail)+')</span>':esc(r.name);
+      h+='<tr><td style="border:1px solid #ccc;">'+lbl+'</td><td style="border:1px solid #ccc;text-align:right;">'+fmtHrs(r.hours)+'</td></tr>';
+    });
+    h+='<tr><td style="border:1px solid #ccc;font-weight:bold;background:#fafafa;">Total Staff Hours</td><td style="border:1px solid #ccc;text-align:right;font-weight:bold;background:#fafafa;">'+fmtHrs(st.total)+'</td></tr>';
+    h+='</table>';
+  }
   const notes=$("fNotes").value.trim();
   if(notes)h+='<p style="font-size:13px;"><b>Notes:</b> '+esc(notes)+'</p>';
   h+='</div>';
@@ -297,7 +430,7 @@ async function copyBoth(html,plain){
 let lastHTML="",lastPlain="";
 $("copyBtn").addEventListener("click",()=>{
   const c=collect();
-  if(!c.sections.length&&!coffee){alert("Nothing counted yet. Add quantities first.");return;}
+  if(!c.sections.length&&!coffee&&!collectStaff().rows.length){alert("Nothing counted yet. Add quantities first.");return;}
   lastHTML=buildHTML(c);lastPlain=buildPlain(c);
   $("outView").innerHTML=lastHTML;
   copyBoth(lastHTML,lastPlain);
@@ -312,6 +445,7 @@ $("dlgX").addEventListener("click",()=>$("dlg").close());
 $("resetBtn").addEventListener("click",()=>{
   if(!confirm("Reset all counts and event details?"))return;
   Object.values(cells).forEach(r=>{Object.values(r.inputs).forEach(i=>i.value=0);});
+  staff=[];renderStaff();
   FIELDS.forEach(f=>$(f).value="");
   $("fDate").value=new Date().toISOString().slice(0,10);
   coffee=false;coffeeRow.classList.remove("on");
