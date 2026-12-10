@@ -87,6 +87,8 @@ dialog::backdrop{background:#000a;}
 .staffsub{display:flex;justify-content:space-between;font-size:13px;color:var(--muted);padding:8px 6px 0;font-weight:600;}
 .staffsub b{color:var(--text);}
 input.f[type=time]{color-scheme:dark;}
+button.act.done{background:var(--ok)!important;color:#fff!important;border-color:var(--ok)!important;}
+dialog .toast{bottom:auto;top:12px;}
 </style>
 </head>
 <body>
@@ -139,7 +141,7 @@ input.f[type=time]{color-scheme:dark;}
 </dialog>
 <script>
 const SECTIONS=[
-  {name:"Beverages",items:["Water","Soda","Red Bull","Gatorade","Pure Green Juice"]},
+  {name:"Beverages",items:["Water","Soda","Red Bull","Gatorade","Pure Green Juice","Sparkling Water","Naked Smoothie"]},
   {name:"Snacks",items:["Chips","Granola Bars","Candy Bars","Popcorn","Fruit","Protein Bars"]}
 ];
 const COLS=[["start","Started"],["added","Added"],["left","Leftover"]];
@@ -414,16 +416,31 @@ function buildHTML(c){
   return h;
 }
 
-function showToast(msg){const t=$("toast");t.textContent=msg;t.classList.add("show");setTimeout(()=>t.classList.remove("show"),1800);}
-async function copyBoth(html,plain){
+let toastTimer=null;
+function showToast(msg){
+  const t=$("toast"),dlg=$("dlg");
+  // Move the toast inside the summary window when it's open, so the window doesn't cover it
+  const host=dlg.open?dlg:document.body;
+  if(t.parentNode!==host)host.appendChild(t);
+  t.textContent=msg;t.classList.add("show");
+  clearTimeout(toastTimer);toastTimer=setTimeout(()=>t.classList.remove("show"),1800);
+}
+// Briefly swap a button's label to confirm the tap (e.g. "Copied!")
+function flashBtn(btn,msg){
+  if(!btn)return;
+  if(!btn.dataset.label)btn.dataset.label=btn.textContent;
+  btn.textContent=msg;btn.classList.add("done");
+  clearTimeout(btn._t);btn._t=setTimeout(()=>{btn.textContent=btn.dataset.label;btn.classList.remove("done");},1600);
+}
+async function copyBoth(html,plain,btn){
   try{
     const item=new ClipboardItem({
       "text/html":new Blob([html],{type:"text/html"}),
       "text/plain":new Blob([plain],{type:"text/plain"})
     });
-    await navigator.clipboard.write([item]);showToast("Copied ✓");
+    await navigator.clipboard.write([item]);showToast("Copied!");flashBtn(btn,"Copied!");
   }catch(e){
-    try{await navigator.clipboard.writeText(plain);showToast("Copied ✓");}
+    try{await navigator.clipboard.writeText(plain);showToast("Copied!");flashBtn(btn,"Copied!");}
     catch(e2){showToast("Copy failed — long-press the preview to copy");}
   }
 }
@@ -436,9 +453,10 @@ $("copyBtn").addEventListener("click",()=>{
   copyBoth(lastHTML,lastPlain);
   $("dlg").showModal();
 });
-$("dlgCopyEmail").addEventListener("click",()=>copyBoth(lastHTML,lastPlain));
-$("dlgCopyText").addEventListener("click",()=>{
-  navigator.clipboard.writeText(lastPlain).then(()=>showToast("Text copied ✓")).catch(()=>showToast("Copy failed"));
+$("dlgCopyEmail").addEventListener("click",e=>copyBoth(lastHTML,lastPlain,e.currentTarget));
+$("dlgCopyText").addEventListener("click",e=>{
+  const b=e.currentTarget;
+  navigator.clipboard.writeText(lastPlain).then(()=>{showToast("Copied!");flashBtn(b,"Copied!");}).catch(()=>showToast("Copy failed"));
 });
 $("dlgClose").addEventListener("click",()=>$("dlg").close());
 $("dlgX").addEventListener("click",()=>$("dlg").close());
